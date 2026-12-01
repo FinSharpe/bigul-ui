@@ -17,6 +17,7 @@ import {
 } from "@/lib/auth/connect-bypass";
 import {
   fetchMetadataProblem,
+  handoffProblem,
   hasHandoffHeaders,
   hasTokenInQuery,
   mobileErrorRedirect,
@@ -150,7 +151,7 @@ export async function GET(request: NextRequest) {
   // signed in before: on a shared phone, B must never land in A's chats.
   const existing = await readSession(request);
   // Filled in once the headers are read; identifies attempts without naming the client.
-  const tags: { client?: string } = {};
+  const tags: { client?: string; platform?: string } = {};
   // Known once the platform is validated; from then on every answer carries it.
   const app: { theme?: AppTheme } = {};
   const fail = (
@@ -160,6 +161,7 @@ export async function GET(request: NextRequest) {
     console.warn("[bigul-auth] mobile sign-in failed", {
       code,
       client: tags.client,
+      platform: tags.platform,
       hadSession: Boolean(existing),
       ...detail,
     });
@@ -176,7 +178,10 @@ export async function GET(request: NextRequest) {
     // An allowed platform themes even a failed handoff's error page, a
     // misconfigured signing key included.
     const platform = parsePlatform(request.headers, platforms);
-    if (platform) app.theme = themeFor(platform);
+    if (platform) {
+      app.theme = themeFor(platform);
+      tags.platform = platform;
+    }
     // Check our own config before spending the client's token.
     getSessionConfig();
   } catch (error) {
@@ -185,7 +190,11 @@ export async function GET(request: NextRequest) {
     });
   }
   const handoff = parseHandoff(request.headers, platforms);
-  if (!handoff) return fail("missing", { reason: "malformed_headers" });
+  if (!handoff)
+    return fail("missing", {
+      reason: "malformed_headers",
+      problem: handoffProblem(request.headers, platforms),
+    });
   tags.client = logTag(handoff.clientCode);
 
   let session;

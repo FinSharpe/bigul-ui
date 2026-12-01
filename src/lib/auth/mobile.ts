@@ -54,8 +54,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The client code inside the Bigul app's session JWT (`LoginId`, else
- * `unique_name`), or null. Its signature is Bigul's and is not checked here:
+ * The client code inside the app's session JWT, or null. The Bigul app's
+ * token names it in `LoginId` (else `unique_name`); the Super App's has
+ * Connect's shape and names it in `tokenData.client_code`. Its
+ * signature is Bigul's and is not checked here:
  * Connect and the profile check prove the client, this only cross-checks.
  */
 export function appTokenClientCode(token: string): string | null {
@@ -71,7 +73,10 @@ export function appTokenClientCode(token: string): string | null {
     if (!isRecord(claims)) return null;
     return (
       normalizeClientCode(claims.LoginId) ??
-      normalizeClientCode(claims.unique_name)
+      normalizeClientCode(claims.unique_name) ??
+      (isRecord(claims.tokenData)
+        ? normalizeClientCode(claims.tokenData.client_code)
+        : null)
     );
   } catch {
     return null;
@@ -88,20 +93,41 @@ export function parsePlatform(
   return allowedPlatforms.includes(platform) ? platform : null;
 }
 
+/** The bare token: the Super App sends it as "Bearer <token>". */
+function tokenHeader(headers: Headers): string | undefined {
+  return headers
+    .get(TOKEN_HEADER)
+    ?.trim()
+    .replace(/^Bearer +/i, "");
+}
+
+function isWellFormedToken(token: string): boolean {
+  return (
+    token.length >= TOKEN_MIN &&
+    token.length <= TOKEN_MAX &&
+    TOKEN_PATTERN.test(token)
+  );
+}
+
+/** Why parseHandoff refused the headers, for the log. Never a header value. */
+export function handoffProblem(
+  headers: Headers,
+  allowedPlatforms: readonly string[],
+): "platform" | "no_token" | "token_format" | "token_client" {
+  if (!parsePlatform(headers, allowedPlatforms)) return "platform";
+  const token = tokenHeader(headers);
+  if (!token) return "no_token";
+  return isWellFormedToken(token) ? "token_client" : "token_format";
+}
+
 /** Both headers, well formed and allowed, or null. */
 export function parseHandoff(
   headers: Headers,
   allowedPlatforms: readonly string[],
 ): MobileHandoff | null {
   const platform = parsePlatform(headers, allowedPlatforms);
-  const token = headers.get(TOKEN_HEADER)?.trim();
-  if (!platform || !token) return null;
-  if (
-    token.length < TOKEN_MIN ||
-    token.length > TOKEN_MAX ||
-    !TOKEN_PATTERN.test(token)
-  )
-    return null;
+  const token = tokenHeader(headers);
+  if (!platform || !token || !isWellFormedToken(token)) return null;
   const clientCode = appTokenClientCode(token);
   return clientCode ? { platform, token, clientCode } : null;
 }
