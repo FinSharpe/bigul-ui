@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import {
   appTokenClientCode,
   fetchMetadataProblem,
+  handoffProblem,
   hasHandoffHeaders,
   hasTokenInQuery,
   mobileErrorRedirect,
@@ -11,7 +12,7 @@ import {
   parseHandoff,
   parsePlatform,
 } from "./mobile";
-import { appToken } from "./test-tokens";
+import { accessToken, appToken } from "./test-tokens";
 
 const b64 = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -37,6 +38,47 @@ describe("parseHandoff", () => {
         ["7"],
       )?.clientCode,
     ).toBe("TEST0001");
+  });
+
+  it.each(["Bearer ", "bearer ", "Bearer  "])(
+    "accepts the Super App's Connect-shaped token behind %j",
+    (prefix) => {
+      const token = accessToken("TEST0001", "");
+      expect(
+        parseHandoff(
+          headersOf({
+            "x-bigul-platform": "99",
+            "x-bigul-token": `${prefix}${token}`,
+          }),
+          ["12", "99"],
+        ),
+      ).toEqual({ platform: "99", token, clientCode: "TEST0001" });
+    },
+  );
+
+  it.each([
+    ["platform", { "x-bigul-platform": "5", "x-bigul-token": TOKEN }],
+    ["no_token", { "x-bigul-platform": "7" }],
+    ["token_format", { "x-bigul-platform": "7", "x-bigul-token": "Bearer" }],
+    [
+      "token_format",
+      { "x-bigul-platform": "7", "x-bigul-token": `Bearer Bearer ${TOKEN}` },
+    ],
+    [
+      "token_client",
+      {
+        "x-bigul-platform": "7",
+        "x-bigul-token": appToken({ tokenData: { client_code: "Y0/9" } }),
+      },
+    ],
+    [
+      "token_client",
+      { "x-bigul-platform": "7", "x-bigul-token": appToken({ tokenData: 1 }) },
+    ],
+  ])("refuses and names the problem: %s", (problem, values) => {
+    const headers = headersOf(values as Record<string, string>);
+    expect(parseHandoff(headers, ["7"])).toBeNull();
+    expect(handoffProblem(headers, ["7"])).toBe(problem);
   });
 
   it.each([

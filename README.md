@@ -30,7 +30,7 @@ Only verified Bigul clients can use the assistant, and each client sees only the
 
 **Inside the Bigul app (`/auth/mobile`).** The Bigul mobile app shows the chat in its own (top-level, not framed) WebView. A client already signed in to the app must never see a login screen:
 
-1. **The app opens the handoff URL.** It loads `/auth/mobile?next=/&n=<random>` and sends two headers on that first load only: `X-Bigul-Platform` (the app's Connect platform code, allowed by `BIGUL_SSO_PLATFORMS`) and `X-Bigul-Token` (the client's app session JWT).
+1. **The app opens the handoff URL.** It loads `/auth/mobile?next=/&n=<random>` and sends two headers on that first load only: `X-Bigul-Platform` (the app's Connect platform code, allowed by `BIGUL_SSO_PLATFORMS`) and `X-Bigul-Token` (the client's app session JWT, with or without a `Bearer ` prefix; the client code is read from `LoginId`, `unique_name` or, for the Super App's Connect-shaped token, `tokenData.client_code`).
    - The token is never accepted in the URL: a token-like query parameter gets a 400 page and changes no cookies.
    - Requests with cross-site fetch metadata get a 403, and there is no CORS, so no other site can sign anyone in.
 2. **The server runs Connect's seamless SSO bypass itself** (`src/lib/auth/connect-bypass.ts`).

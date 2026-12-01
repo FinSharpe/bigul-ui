@@ -18,7 +18,7 @@ import {
   type FakeBigulOptions,
 } from "@/lib/auth/test-connect";
 import { BLANK_AUTH_ENV, testPrivateKeyPem } from "@/lib/auth/test-keys";
-import { appToken } from "@/lib/auth/test-tokens";
+import { accessToken, appToken } from "@/lib/auth/test-tokens";
 import * as route from "./route";
 
 const { GET, HEAD } = route;
@@ -107,6 +107,24 @@ const profileCalls = () =>
   );
 
 describe("GET /auth/mobile", () => {
+  it("signs in the Super App's Bearer-prefixed, Connect-shaped token", async () => {
+    vi.stubEnv("BIGUL_SSO_PLATFORMS", "12,99");
+    const token = accessToken("TEST0001", "");
+    const response = await mobile("?next=%2F&n=1", {
+      "x-bigul-platform": "99",
+      "x-bigul-token": `Bearer ${token}`,
+    });
+
+    expect(response.headers.get("location")).toBe(`${ORIGIN}/`);
+    const session = await verifySessionToken(sessionValue(response));
+    expect(session?.clientCode).toBe("TEST0001");
+    // Connect gets the bare token.
+    const sent = fake.fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .find((url) => url.includes("&platform=99"));
+    expect(new URL(sent!).searchParams.get("token")).toBe(token);
+  });
+
   it("exchanges the app token through Connect and opens the chat signed in", async () => {
     const response = await mobile();
 
